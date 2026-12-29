@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Relay Discussion</title>
+
+    <style>
+        body {
+            background: #101114;
+            color: white;
+            font-family: Arial, sans-serif;
+            max-width: 1100px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+
+        textarea, button {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 15px;
+            margin: 10px 0;
+        }
+
+        textarea {
+            min-height: 90px;
+        }
+
+        button {
+            background: #2563eb;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .round {
+            margin: 25px 0;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 15px;
+        }
+
+        .panel {
+            background: #1c1f26;
+            padding: 20px;
+            border-radius: 10px;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Relay</h1>
+    <p id="remaining"></p>
+
+    <textarea id="question"
+        placeholder="Ask both AI models..."></textarea>
+
+    <button id="send">Start discussion</button>
+    <p id="status"></p>
+
+    <div id="results"></div>
+
+    <script>
+        const send = document.getElementById("send");
+        const question = document.getElementById("question");
+        const status = document.getElementById("status");
+        const results = document.getElementById("results");
+
+        function render(data) {
+            document.getElementById("remaining").textContent =
+                "Questions remaining: " + data.remaining;
+
+            results.replaceChildren();
+
+            data.history.forEach((turn, index) => {
+                const round = document.createElement("section");
+                round.className = "round";
+
+                const heading = document.createElement("h2");
+                heading.textContent =
+                    "Question " + (index + 1) + ": " + turn.question;
+
+                round.appendChild(heading);
+
+                const grid = document.createElement("div");
+                grid.className = "grid";
+
+                const panels = [
+                    ["ChatGPT", turn.gpt],
+                    ["Gemini", turn.gemini],
+                    ["ChatGPT Review", turn.gpt_review],
+                    ["Gemini Review", turn.gemini_review]
+                ];
+
+                panels.forEach(([name, content]) => {
+                    const panel = document.createElement("div");
+                    panel.className = "panel";
+
+                    const title = document.createElement("h3");
+                    title.textContent = name;
+
+                    const answer = document.createElement("div");
+                    answer.textContent = content;
+
+                    panel.append(title, answer);
+                    grid.appendChild(panel);
+                });
+
+                round.appendChild(grid);
+                results.appendChild(round);
+            });
+
+            send.disabled = data.remaining === 0;
+        }
+
+        async function loadState() {
+            const response = await fetch("/api/state");
+            render(await response.json());
+        }
+
+        send.onclick = async () => {
+            if (!question.value.trim()) return;
+
+            send.disabled = true;
+            status.textContent = "Both AI models are discussing...";
+
+            try {
+                const response = await fetch("/api/discuss", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        question: question.value
+                    })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(data.detail || "Request failed.");
+                }
+
+                render(data);
+                status.textContent = "Discussion completed.";
+                question.value = "";
+
+            } catch (error) {
+                status.textContent = error.message;
+                await loadState();
+            }
+        };
+
+        loadState();
+    </script>
+</body>
+</html>
